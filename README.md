@@ -63,9 +63,11 @@ To redeploy without a code change: **Actions → Deploy to GitHub Pages → Run 
 - **Authors I've Read:** filter by tags (e.g. enemies to lovers + hurt/comfort shows authors with a finished
   book carrying both), pick one or more authors, and share or copy a list of what you've read by them.
 - **Stats & Tracking (the knife):** books finished this year and by year, and owned vs not owned.
-- **Discover (the star):** search the free Open Library catalog by genres, tropes and your tags, and add
-  results to your TBR. Catalogs don't rate spice, so your spice preference is saved on added books
-  rather than used to filter.
+- **Discover (the star):** shelves of books picked for you from what you read, rate and like, each with
+  its reason, and only free sources (Open Library, Google Books, Readark). Browse or filter by genre,
+  trope, mood, relationship dynamic, spice, length, audience, series and content warnings, including
+  some and leaving out others, and save filters to use again. Readers can share what a book is like;
+  totals show how sure they are, never who said what. Your own tags stay private.
 
 ## Project layout
 
@@ -76,6 +78,7 @@ app/                    Expo Router screens (every file is a route)
   book/, progress.tsx   book details, add book, log progress
   stats, collection, authors, author, discover, customize/
 components/library/     room pieces: door, podium, bookcase, spines, knickknacks, nav bars
+components/discover/    Discover's shelves, filters, tastes and what readers say
 lib/                    Supabase client, data provider, design catalog, filters and stats
 supabase/migrations/    database schema (tables, row-level security, username generation)
 desktop/          Electron wrapper

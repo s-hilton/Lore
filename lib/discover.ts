@@ -1,18 +1,13 @@
 // Discover and book search, backed by two catalogues side by side: Open Library
 // (https://openlibrary.org/developers/api) and Google Books, which has far more indie and ebook-only titles.
+import type { CatalogBook } from './bookFacts';
+import { GENRES, TROPES } from './genres';
 import { hardcoverSearchCover, type HardcoverBook } from './hardcover';
-import { isExactDay, normalizeReleaseDate } from './releases';
+import { normalizeReleaseDate } from './releases';
 import { supabase } from './supabase';
+import { kindOf, labelOf, traitById, traitsFromSubjects } from './traits';
 
-export const GENRES = [
-  'Romance', 'Fantasy', 'Romantasy', 'Contemporary', 'Historical fiction', 'Paranormal',
-  'Thriller', 'Mystery', 'Horror', 'Science fiction', 'Young adult', 'Literary fiction',
-];
-export const TROPES = [
-  'Enemies to lovers', 'Friends to lovers', 'Fake dating', 'Forced proximity', 'Grumpy sunshine',
-  'Slow burn', 'Second chance', 'Found family', 'Hurt/comfort', 'Fated mates', 'Morally grey',
-  'Forbidden love', 'Marriage of convenience', 'Only one bed',
-];
+export { GENRES, TROPES };
 
 export type DiscoverResult = {
   key: string;
@@ -27,22 +22,66 @@ export type DiscoverResult = {
   subjects: string[];
   /** The blurb, when the catalogue gave one with the search (Google Books does). */
   description: string | null;
+  series?: string | null;
+  seriesPosition?: number | null;
+  /** How many people keep it on a shelf at Open Library. */
+  popularity?: number;
+  /** Traits known some other way: Readark lists it under them, or its title says so. */
+  traits?: string[];
+  /** Readark's spice, when that's where it was found. */
+  spice?: { level: number; from: 'readark' } | null;
+  readarkId?: number | null;
+  /** What the shared catalogue has on it, readers' reports included (lib/catalog.ts). */
+  catalog?: CatalogBook | null;
 };
 
 const quote = (s: string) => `"${s.replace(/"/g, '')}"`;
 
-/** Every selected genre, trope and tag must match; free text narrows further. */
-export function buildQuery(subjects: string[], text: string) {
-  const parts = subjects.map((s) => `subject:${quote(s.toLowerCase().replace('/', ' '))}`);
-  if (text.trim()) parts.push(text.trim());
-  return parts.join(' AND ');
+/** What to ask the catalogues for: words typed, or ids to browse by (lib/traits.ts). */
+export type CatalogQuery = { text?: string; ids?: string[]; any?: boolean; author?: string };
+
+const LENGTH_PAGES: Record<string, string> = { 'length:short': '[1 TO 299]', 'length:medium': '[300 TO 499]', 'length:long': '[500 TO 5000]' };
+/** The headings a catalogue files a trait under; null for what they don't keep (spice, or whether a series is finished). */
+const headingsOf = (id: string): string[] | null => {
+  const t = traitById(id);
+  if (t) return t.kind === 'series' ? null : t.subjects;
+  return kindOf(id) === 'tag' ? [labelOf(id).toLowerCase()] : null;
+};
+
+/**
+ * The query in each catalogue's own words; null when it has nothing to go on. Different kinds must all
+ * match; `any` lets either of two of the same kind do. What to leave out isn't asked, but done
+ * afterwards (matchBook in lib/bookFacts.ts): catalogues know too little to be trusted with it.
+ */
+export function buildQueries(q: CatalogQuery): { openLibrary: string | null; google: string | null } {
+  if (q.author) return { openLibrary: `author:${quote(q.author)}`, google: `inauthor:${quote(q.author)}` };
+  const text = q.text?.trim();
+  if (text) return { openLibrary: text, google: text };
+  const kinds = new Map<string, string[]>();
+  for (const id of [...(q.ids ?? [])].sort()) if (headingsOf(id)) kinds.set(kindOf(id), [...(kinds.get(kindOf(id)) ?? []), id]);
+  if (!kinds.size) return { openLibrary: null, google: null };
+  const one = (id: string) => headingsOf(id)!.map((h) => `subject:${quote(h)}`);
+  const either = (parts: string[]) => (parts.length > 1 ? `(${parts.join(' OR ')})` : parts[0]);
+  const ol: string[] = [];
+  const google: string[] = [];
+  for (const [kind, ids] of kinds) {
+    if (q.any || kind === 'audience') ol.push(either(ids.flatMap(one)));
+    else ol.push(...ids.map((id) => either(one(id))));
+    google.push(...(q.any ? ids.slice(0, 1) : ids).map((id) => one(id)[0]));
+  }
+  const lengths = (q.ids ?? []).filter((id) => LENGTH_PAGES[id]).sort();
+  if (lengths.length) ol.push(either(lengths.map((id) => `number_of_pages_median:${LENGTH_PAGES[id]}`)));
+  return { openLibrary: ol.join(' AND '), google: google.join(' ') };
 }
 
-type OpenLibrarySearchDoc = { key: string; title: string; author_name?: string[]; first_publish_year?: number; number_of_pages_median?: number; cover_i?: number; subject?: string[] };
+type OpenLibrarySearchDoc = { key: string; title: string; author_name?: string[]; first_publish_year?: number; number_of_pages_median?: number; cover_i?: number; subject?: string[]; series_name?: string[]; series_position?: string[]; readinglog_count?: number };
 
-async function openLibraryBooks(q: string, limit: number, signal?: AbortSignal): Promise<FoundBook[]> {
-  const params = new URLSearchParams({ q, limit: String(limit), fields: 'key,title,author_name,first_publish_year,number_of_pages_median,cover_i,subject' });
+async function openLibraryBooks(q: string, limit: number, signal?: AbortSignal, popular = false): Promise<FoundBook[]> {
+  if (Date.now() < openLibraryBusyUntil) throw new Error('Open Library is busy');
+  const params = new URLSearchParams({ q, limit: String(limit), fields: 'key,title,author_name,first_publish_year,number_of_pages_median,cover_i,subject,series_name,series_position,readinglog_count' });
+  if (popular) params.set('sort', 'readinglog'); // most read first, when there are no words to rank by
   const res = await fetch(`https://openlibrary.org/search.json?${params}`, { signal });
+  if (res.status === 429 || res.status === 403) openLibraryBusyUntil = Date.now() + OPEN_LIBRARY_REST_MS;
   if (!res.ok) throw new Error(`Search failed (${res.status})`);
   const json = (await res.json()) as { docs: OpenLibrarySearchDoc[] };
   return json.docs.map((d) => ({
@@ -56,6 +95,9 @@ async function openLibraryBooks(q: string, limit: number, signal?: AbortSignal):
     genre: genreFromSubjects(d.subject ?? []),
     subjects: d.subject ?? [],
     description: null,
+    series: d.series_name?.[0] ?? null,
+    seriesPosition: Number.isFinite(parseFloat(d.series_position?.[0] ?? '')) ? parseFloat(d.series_position![0]) : null,
+    popularity: d.readinglog_count ?? 0,
   }));
 }
 
@@ -138,6 +180,9 @@ async function searchBoth(fromOpenLibrary: Promise<FoundBook[]>, fromGoogle: Pro
             released: betterReleaseDate(o.released, r.released),
             description: o.description ?? r.description,
             subjects: [...o.subjects, ...r.subjects],
+            series: o.series ?? r.series,
+            seriesPosition: o.series ? o.seriesPosition : r.seriesPosition,
+            popularity: Math.max(o.popularity ?? 0, r.popularity ?? 0),
           };
         }
         continue;
@@ -161,12 +206,33 @@ export function betterReleaseDate(a: string | null, b: string | null) {
   return b.length > a.length ? b : a;
 }
 
-/** Every selected genre, trope and tag must match; free text narrows further. */
-export async function searchBooks(subjects: string[], text: string, signal?: AbortSignal): Promise<DiscoverResult[]> {
-  const q = buildQuery(subjects, text);
-  if (!q) return [];
-  const googleQuery = [...subjects.map((s) => `subject:${quote(s.toLowerCase().replace('/', ' '))}`), text.trim()].filter(Boolean).join(' ');
-  return searchBoth(openLibraryBooks(q, 40, signal), googleBooks(googleQuery, 40, signal), 60);
+/**
+ * Asks Open Library and Google Books. `complete`: both answered, or the only one missing is a Google
+ * Books with no key of its own, whose shared allowance is nearly always used up.
+ */
+export async function askCatalogues(q: CatalogQuery, signal?: AbortSignal): Promise<{ books: FoundBook[]; complete: boolean }> {
+  const { openLibrary, google } = buildQueries(q);
+  if (!openLibrary || !google) return { books: [], complete: true };
+  const ol = openLibraryBooks(openLibrary, 40, signal, !q.text);
+  const gb = googleBooks(google, 40, signal);
+  const books = await searchBoth(ol, gb, 60);
+  const [a, b] = await Promise.allSettled([ol, gb]);
+  return { books, complete: a.status === 'fulfilled' && (b.status === 'fulfilled' || !GOOGLE_KEY) };
+}
+
+/**
+ * Several books by the IDs a library already has for them (Goodreads IDs from an import, or Open Library
+ * works): one request for up to 40 books, instead of one each.
+ */
+export const booksByIds = (sourceKeys: string[], signal?: AbortSignal): Promise<FoundBook[]> => {
+  const parts = sourceKeys.slice(0, 40).flatMap((k) => (goodreadsIdOf(k) ? [`id_goodreads:${goodreadsIdOf(k)}`] : /^\/works\/OL\d+W$/.test(k) ? [`key:"${k}"`] : []));
+  return parts.length ? openLibraryBooks(parts.join(' OR '), 60, signal) : Promise.resolve([]);
+};
+
+/** One book by its title and author, for what the catalogues say it's like; null if neither lists it. */
+export async function findOne(title: string, author: string, signal?: AbortSignal): Promise<FoundBook | null> {
+  const books = await searchBoth(openLibraryBooks(hardcoverQuery(title, author), 5, signal), googleBooks(`intitle:${quote(shortTitle(title))} inauthor:${quote(author.split(',')[0])}`, 5, signal), 10);
+  return books.find((b) => sameBook({ title: b.title, authors: b.author.split(', ') }, title, author.split(',')[0])) ?? null;
 }
 
 export type FoundBook = DiscoverResult & {
@@ -482,37 +548,6 @@ export async function bookDetails(r: DiscoverResult, signal?: AbortSignal): Prom
   return { description, subjects };
 }
 
-const GENRE_TESTS: [string, RegExp][] = [
-  ['Romantasy', /\bromantasy\b|romantic fantasy/],
-  ['Romance', /\bromance\b|love stories/],
-  ['Fantasy', /\bfantasy\b/],
-  ['Contemporary', /\bcontemporary\b/],
-  ['Historical fiction', /historical (fiction|romance)/],
-  ['Paranormal', /\bparanormal\b|vampires?|werewolves|shifters?/],
-  ['Thriller', /\bthrillers?\b|suspense/],
-  ['Mystery', /\bmyster(y|ies)\b|detective/],
-  ['Horror', /\bhorror\b/],
-  ['Science fiction', /science fiction|\bsci-?fi\b|dystopia/],
-  ['Young adult', /young adult|juvenile fiction|\bya\b/],
-  ['Literary fiction', /literary fiction|literary\b/],
-];
-const TROPE_TESTS: [string, RegExp][] = [
-  ['Enemies to lovers', /enem(y|ies) to lovers/],
-  ['Friends to lovers', /friends to lovers/],
-  ['Fake dating', /fake (dating|relationship|boyfriend|girlfriend)/],
-  ['Forced proximity', /forced proximity/],
-  ['Grumpy sunshine', /grumpy/],
-  ['Slow burn', /slow[- ]burn/],
-  ['Second chance', /second chance/],
-  ['Found family', /found family/],
-  ['Hurt/comfort', /hurt.?comfort/],
-  ['Fated mates', /fated mates?|\bmates\b/],
-  ['Morally grey', /morally gr[ae]y|anti-?hero|villain/],
-  ['Forbidden love', /forbidden/],
-  ['Marriage of convenience', /marriage of convenience|arranged marriage/],
-  ['Only one bed', /only one bed/],
-];
-
 /** Subjects that say nothing about what a book is like. */
 const DULL = /^(fiction|general|english|novel|novels|literature|large type books|in library|protected daisy|accessible book|lending library|open library staff picks|ebooks?|kindle|reading level|fiction in english|american fiction|english fiction|translations into english|man-woman relationships|women|men|nyt|new york times|love stories|romance fiction|fantasy fiction|imprints|essays|manners and customs|history|criticism|biography|domestic fiction|psychological fiction|popular|bestsellers?|award|book club|juvenile|american literature|english literature|children's|.* language materials|dragones|fantastique|romans|novela|roman|literatura)$/;
 
@@ -527,24 +562,10 @@ function subjectTag(raw: string): string | null {
   return t[0].toUpperCase() + t.slice(1);
 }
 
-/**
- * Tags for a book from what catalogues (and Readark) say about it: the app's genres and tropes when
- * they match, and the catalogue's own subjects tidied up ("Vampires", "Magic", "Dragons").
- */
-export function tagsOf(subjects: string[]): string[] {
-  const words = subjects.map((s) => s.trim().toLowerCase());
-  const out = new Set<string>();
-  for (const [name, re] of [...GENRE_TESTS, ...TROPE_TESTS]) if (words.some((w) => re.test(w))) out.add(name);
-  const known = new Set([...GENRES, ...TROPES].map((x) => x.toLowerCase()));
-  for (const s of subjects) {
-    const t = subjectTag(s);
-    if (t && !known.has(t.toLowerCase())) out.add(t);
-  }
-  return [...out];
-}
-
-/** Whether a tag is one of the app's own genres or tropes (shown first when filtering). */
-export const isTypicalTag = (t: string) => GENRES.includes(t) || TROPES.includes(t);
+/** The catalogues' own headings worth filtering by that aren't one of the app's traits: "Pirates", "Libraries". */
+export const extraTags = (subjects: string[]): string[] => [
+  ...new Set(subjects.map(subjectTag).filter((t): t is string => !!t && !traitsFromSubjects([t]).length)),
+].slice(0, 12);
 
 /** A release date found; none in any catalogue; or no catalogue could be asked (offline, or all busy). */
 export type ReleaseLookup = { date: string } | 'none' | 'failed';

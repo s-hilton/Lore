@@ -1,0 +1,20 @@
+[
+  ["Chosen: A Novel (Misfits Book 2)", "K.C. Kean", "chosen|kean"],
+  ["Chosen", "Kean, K. C.", "chosen|kean"],
+  ["Heartstopper: Volume 2", "Alice Oseman", "heartstoppervolume2|oseman"],
+  ["Heartstopper: Vol. 2", "Alice Oseman", "heartstoppervolume2|oseman"],
+  ["Heartstopper: Volume 1", "Alice Oseman", "heartstoppervolume1|oseman"],
+  ["Whispers of Power: Diremount University Book 1", "Eva Chase", "whispersofpower|chase"],
+  ["Cien años de soledad", "Gabriel García Márquez", "cienanosdesoledad|marquez"],
+  ["Pride & Prejudice", "Jane Austen", "prideandprejudice|austen"],
+  ["Pride and Prejudice", "Jane Austen, Someone Else", "prideandprejudice|austen"],
+  ["Good Omens", "Terry Pratchett & Neil Gaiman", "goodomens|pratchett"],
+  ["Spider-Man - Blue", "Kurt Vonnegut Jr.", "spiderman|vonnegut"],
+  ["Cat's Cradle", "Kurt Vonnegut Jr.", "catscradle|vonnegut"],
+  ["  1984  ", "George   Orwell", "1984|orwell"],
+  ["Dune – Part Two", "Frank Herbert", "duneparttwo|herbert"],
+  ["Преступление и наказание", "Фёдор Достоевский", null],
+  ["Untitled", "", null],
+  ["", "Nobody", null],
+  ["(Untitled)", "Nobody", null]
+]

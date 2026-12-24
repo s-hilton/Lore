@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Linking, Text, View } from 'react-native';
 
 import { BookForm, formFromBook, formToColumns, ReleaseDateField, type BookFormValues } from '@/components/BookForm';
+import { BookCommunity } from '@/components/discover/BookCommunity';
 import { CoverPicker } from '@/components/CoverPicker';
 import { SequelWatch } from '@/components/SequelWatch';
 import { Synopsis } from '@/components/Synopsis';
@@ -140,6 +141,8 @@ export default function BookScreen() {
           {tagNames.length > 0 && <Body muted style={{ marginTop: 12 }}>Tags: {tagNames.join(', ')}</Body>}
 
           {from === 'shelf' && <Synopsis book={book} />}
+
+          <BookCommunity book={book} />
 
           {/* The cover finder found nothing: add one yourself, from Google Images or your photos. */}
           {!book.cover_url && !!book.cover_checked_at && (
