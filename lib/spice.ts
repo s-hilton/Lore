@@ -23,9 +23,11 @@ export type ReadarkBook = {
   darkness?: number;
   subgenres?: Named[];
   permalink?: string;
+  cover?: string;
+  cover_lg?: string;
 };
 /** Readark's page for one book: its tropes, content warnings and a note from its editors. */
-export type ReadarkDetails = ReadarkBook & { tropes?: Named[]; content_warnings?: string[]; editor_note?: string; series?: string };
+export type ReadarkDetails = ReadarkBook & { tropes?: Named[]; content_warnings?: string[]; editor_note?: string; series?: string; page_count?: number };
 
 /** Lowercase letters and digits only, single-spaced: for comparing titles and names. */
 const plain = (s: string) =>
@@ -77,6 +79,26 @@ export async function readarkDetails(id: number): Promise<ReadarkDetails | null>
   try {
     const res = await fetch(`${READARK_API}/${id}`, { signal: abort.signal });
     return res.ok ? ((await res.json()) as ReadarkDetails) : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Readark's books under a trope or subgenre (their slugs) and in a spice range, best sellers first; null if it can't be asked. */
+export async function readarkList(filter: { trope?: string; subgenre?: string; spiceMin?: number; spiceMax?: number }, signal?: AbortSignal): Promise<ReadarkBook[] | null> {
+  const q = new URLSearchParams({ orderby: 'bestseller', per_page: '48' });
+  if (filter.trope) q.set('trope', filter.trope);
+  if (filter.subgenre) q.set('subgenre', filter.subgenre);
+  if (filter.spiceMin) q.set('spice_min', String(filter.spiceMin));
+  if (filter.spiceMax) q.set('spice_max', String(filter.spiceMax));
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
+  signal?.addEventListener('abort', () => abort.abort());
+  try {
+    const res = await fetch(`${READARK_API}?${q}`, { signal: abort.signal });
+    return res.ok ? (((await res.json()) as { books?: ReadarkBook[] }).books ?? []) : null;
   } catch {
     return null;
   } finally {

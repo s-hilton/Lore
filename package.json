@@ -45,7 +45,9 @@
     "desktop:dev": "npm --prefix desktop run dev",
     "desktop:dist": "npm run build:web && npm --prefix desktop run dist",
     "typecheck": "tsc --noEmit",
-    "lint": "expo lint"
+    "lint": "expo lint",
+    "test": "node -r ./scripts/ts-hook.js --test tests/*.test.js",
+    "test:db": "bash tests/db.sh"
   },
   "private": true
 }

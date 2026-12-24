@@ -71,8 +71,8 @@ jobs:
 
       - run: npm ci
 
-      - name: Type check and lint
-        run: npx tsc --noEmit && npx eslint .
+      - name: Type check, lint and test
+        run: npx tsc --noEmit && npx eslint . && npm test
 
       - name: Build web app
         run: npx expo export --platform web && node scripts/web-app.js

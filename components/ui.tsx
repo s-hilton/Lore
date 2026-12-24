@@ -138,6 +138,7 @@ export function Field({ label, ...input }: { label: string } & ComponentProps<ty
     <View style={{ marginBottom: 12 }}>
       <Text style={[styles.label, { color: p.paperInk }]}>{label}</Text>
       <TextInput
+        accessibilityLabel={label}
         placeholderTextColor={shade(p.paperInk, 0.55)}
         {...input}
         style={[styles.input, { color: p.paperInk, borderColor: shade(p.paper, -0.22), backgroundColor: shade(p.paper, 0.4) }, input.style]}

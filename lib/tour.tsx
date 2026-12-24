@@ -156,7 +156,7 @@ export const TOUR: Record<TourPart, TourStep[]> = {
     {
       route: '/discover',
       title: 'Finding something to read',
-      body: 'Type anything into the search box (a title, an author, or something like “dragons”) and tap “Search”. Or tap a genre or a trope to browse.\n\nTap a book to read what it’s about. Tap “TBR” to save it on your To Be Read bookcase for later.',
+      body: 'These shelves are picked for you from what you read and rate. Tap “My tastes” to say what you like, or type something into the search box to look for it.\n\nTap a book to read what it’s about, save it to a bookcase, or say you’re not interested.',
     },
   ],
   friends: [
