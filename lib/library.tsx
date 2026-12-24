@@ -341,8 +341,11 @@ export function LibraryProvider({ children }: PropsWithChildren) {
         if (book?.started_on && finished < book.started_on) finished = today();
         patch.finished_on = finished;
       }
+      const wasReading = books.find((b) => b.id === id)?.status === 'reading';
       await updateBook(id, patch);
       if (library?.current_book_id === id) await patchLibrary({ current_book_id: null });
+      // Finishing a book you were reading, today, counts as reading today, as logging progress does.
+      if (status === 'read' && wasReading && patch.finished_on === today()) logReadingDay();
     },
 
     async createTag(name) {
