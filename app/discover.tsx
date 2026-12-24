@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BookDetailsSheet, foundSpice } from '@/components/BookDetailsSheet';
 import { AwaitedBooks } from '@/components/discover/AwaitedBooks';
+import { BlindDate } from '@/components/discover/BlindDate';
 import { BookShelf } from '@/components/discover/BookShelf';
 import { FilterSheet } from '@/components/discover/FilterSheet';
 import { PreferencesSheet } from '@/components/discover/PreferencesSheet';
@@ -21,11 +22,12 @@ import { useDiscoverStore } from '@/lib/discoverStore';
 import { GENRES } from '@/lib/genres';
 import { today as todayDate, useLibrary } from '@/lib/library';
 import { shelfLabel } from '@/lib/queries';
-import { useRecommendations, wantsReadark, type Suggestion } from '@/lib/recommendations';
+import { useRecommendations, wantsReadark, type Suggestion, type SuggestionShelf } from '@/lib/recommendations';
 import type { Scored } from '@/lib/recommend';
 import { useToday } from '@/lib/releases';
 import { catalogKey, KINDS, kindOf, labelOf, traitById, traitsFromSubjects, traitsOfKind, type TraitKind } from '@/lib/traits';
 import type { Book, BookStatus } from '@/lib/types';
+import { useBlindDate } from '@/lib/useBlindDate';
 
 /** How many tags to offer under results before "More tags". */
 const TAGS_SHOWN = 14;
@@ -59,7 +61,12 @@ export default function DiscoverScreen() {
   const abort = useRef<AbortController | null>(null);
   const lastSearch = useRef<string | null>(null);
 
-  const { shelves, busy } = useRecommendations(session?.user.id ?? null, books, myTags, store.preferences, store.dismissed, store.ready);
+  const { shelves, dates, busy } = useRecommendations(session?.user.id ?? null, books, myTags, store.preferences, store.dismissed, store.ready);
+
+  const settled = store.ready && !busy;
+  const date = useBlindDate(session?.user.id ?? null, dates, settled, today);
+  // A blind date mustn't be standing on a shelf with its name on while it's still wrapped.
+  const shown = shelves.map((s) => ({ ...s, items: s.items.filter((x) => !date.wrapped.has(x.book.key)) })).filter((s) => s.items.length);
 
   /** Your books by catalogue key and by where they came from. */
   const mine = useMemo(() => {
@@ -196,6 +203,8 @@ export default function DiscoverScreen() {
     look('', { ...NO_FILTER, include: [trait ?? `tag:${name}`] });
   };
 
+  const shelf = (s: SuggestionShelf) => <BookShelf key={s.id} shelf={s} onOpen={openSuggestion} onDismiss={(x) => dismissSuggestion(x.book, false)} />;
+
   return (
     <View style={{ flex: 1 }}>
       <Page contentStyle={notice ? { paddingBottom: insets.bottom + 110 } : undefined}>
@@ -231,9 +240,9 @@ export default function DiscoverScreen() {
                 <Button label="Choose what I like" icon="heart-outline" onPress={() => setSheet('tastes')} style={{ alignSelf: 'flex-start' }} />
               </View>
             )}
-            {shelves.map((s) => (
-              <BookShelf key={s.id} shelf={s} onOpen={openSuggestion} onDismiss={(x) => dismissSuggestion(x.book, false)} />
-            ))}
+            {shown.slice(0, 1).map(shelf)}
+            <BlindDate date={date} settled={settled} onOpen={(r) => openBook(r, undefined, true)} />
+            {shown.slice(1).map(shelf)}
             {(busy || !store.ready) && (
               <View style={styles.busy}>
                 <ActivityIndicator color={p.accent} />

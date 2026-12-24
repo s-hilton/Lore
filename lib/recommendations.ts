@@ -4,6 +4,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
+import type { DateOption } from './blindDate';
 import { bookKeyOf, catalogStore, knownBook, lookUpBooks, readersLikeYou, resultFacts, searchCatalog, sharedCandidates, teachResult } from './catalog';
 import { factsOf, type BookFacts } from './bookFacts';
 import { booksByIds, findOne, sameBook, type CatalogQuery, type DiscoverResult } from './discover';
@@ -114,8 +115,8 @@ export function useRecommendations(owner: string | null, books: Book[], tags: Ta
     [books, tagNames, dismissed, preferences, known]
   );
 
-  const shelves = useMemo((): SuggestionShelf[] => {
-    if (!owner || pool?.owner !== owner) return [];
+  const { shelves, dates } = useMemo((): { shelves: SuggestionShelf[]; dates: DateOption[] } => {
+    if (!owner || pool?.owner !== owner) return { shelves: [], dates: [] };
     const allowed = makeAllowed(books, dismissed, preferences);
     const toSuggestion = (r: DiscoverResult): Suggestion => {
       const c = knownBook(catalogKey(r.title, r.author));
@@ -154,12 +155,20 @@ export function useRecommendations(owner: string | null, books: Book[], tags: Ta
       loved.slice(0, SHELF_SIZE).map(({ s, readers }) => ({ book: s, score: 0, reasons: [readers === 1 ? 'Loved by a friend whose taste is like yours' : `Loved by ${readers} readers with taste like yours`] })),
       1
     );
-    return out;
+    // Books for a blind date (lib/blindDate.ts): ones that suit you, and never one of your own, even if finished books are let in.
+    const yours = new Set(books.flatMap((b) => [catalogKey(b.title, b.author), b.source_key]).filter((k): k is string => !!k));
+    const dates = all
+      .filter((c) => !yours.has(c.key) && !yours.has(c.result.key))
+      .map((c) => score(c, taste))
+      .filter((s) => !personal || s.score > 0.05)
+      .sort((a, b) => b.score - a.score)
+      .map((s) => ({ key: s.book.key, result: s.book.result, facts: s.book.facts, seen: used.has(s.book.key) }));
+    return { shelves: out, dates };
     // `filled` and `known`: the pool, or what's known about a book, has changed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [owner, books, tagNames, dismissed, preferences, taste, filled, known]);
 
-  return { shelves, busy, taste };
+  return { shelves, dates, busy, taste };
 }
 
 // ---- What your own books are like ----

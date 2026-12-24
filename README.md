@@ -67,7 +67,8 @@ To redeploy without a code change: **Actions → Deploy to GitHub Pages → Run 
   its reason, and only free sources (Open Library, Google Books, Readark). Browse or filter by genre,
   trope, mood, relationship dynamic, spice, length, audience, series and content warnings, including
   some and leaving out others, and save filters to use again. Readers can share what a book is like;
-  totals show how sure they are, never who said what. Your own tags stay private.
+  totals show how sure they are, never who said what. Your own tags stay private. A blind date with a book
+  is wrapped up with only clues on it until you unwrap it: ten more tries a day, then round the day's books.
 
 ## Project layout
 
